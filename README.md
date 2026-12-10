@@ -1,6 +1,14 @@
-# Smart charge limit for KOReader (Kindle)
+# Smart charge limit for KOReader: a battery charge limit for Kindle
 
-Keeps your Kindle's battery between **40 % and 80 %** while it sits on a charger, so it doesn't stay full all day. Works on **USB** and on **Qi / MagSafe** stands, while you read and while other plugins run (the [Desk clock](https://github.com/athrvk/deskclock.koplugin) uses it).
+**Protect your Kindle's battery: keep it between 40 % and 80 % while it sits on a charger, instead of at 100 % all day.**
+
+A [KOReader](https://github.com/koreader/koreader) plugin for jailbroken Kindles. Works on **USB** and on **Qi / MagSafe** wireless charging stands, while you read and while other plugins run (the [Desk clock](https://github.com/athrvk/deskclock.koplugin) uses it).
+
+<p align="center">
+  <a href="https://github.com/athrvk/smartchargelimit.koplugin/releases/latest"><b>⬇ Download the latest release</b></a>
+  &nbsp;·&nbsp; <a href="#install">Install in a minute</a>
+  &nbsp;·&nbsp; <a href="#for-plugin-authors">API for plugin authors</a>
+</p>
 
 - On a charger, charging **pauses at 80 %** and **switches back on at 40 %**. Both levels can be changed.
 - On a **Qi stand**, the Kindle's wireless receiver is switched off, so the charger idles with its light off. When charging resumes, the charger starts again by itself; no lifting.
@@ -13,10 +21,12 @@ Tested on a Kindle Paperwhite 5 Signature Edition (firmware 5.19.2, KOReader 202
 
 ## Install
 
-1. Download the latest release and unzip it.
-2. Copy the `smartchargelimit.koplugin` folder into `koreader/plugins/` on your Kindle.
+1. Download `smartchargelimit.koplugin-vX.Y.Z.zip` from the [latest release](https://github.com/athrvk/smartchargelimit.koplugin/releases/latest).
+2. Unzip it into `koreader/plugins/` on your Kindle, so you get `koreader/plugins/smartchargelimit.koplugin/`. If you download the repository instead (**Code › Download ZIP**), rename the folder from `smartchargelimit.koplugin-main` to `smartchargelimit.koplugin`.
 3. Restart KOReader.
 4. Turn it on: **Settings (gear) → Device → Smart charge limit → Charge limit**.
+
+The plugin is also tagged `koreader-plugin`, so you can find and install it with the community [AppStore plugin](https://github.com/omer-faruq/appstore.koplugin).
 
 <img src="docs/device-menu.png" width="400" alt="Smart charge limit in KOReader's Device settings">
 
@@ -128,6 +138,10 @@ It runs `tests/test_logic.lua` (the rules and the controller, with a fake Kindle
 - `smartcharge_ctl.lua`: the controller (one per KOReader process).
 - `main.lua`: KOReader glue: menu, timer, events, the API.
 
+## Keywords
+
+Kindle charge limit, Kindle battery limit, Kindle stop charging at 80 %, Kindle battery health, Kindle on a charging stand, Kindle Qi / MagSafe wireless charging, Kindle Paperwhite battery, KOReader battery plugin, KOReader plugin, jailbroken Kindle.
+
 ## License
 
-AGPL-3.0, like KOReader.
+AGPL-3.0, like KOReader. Not affiliated with Amazon or the KOReader project.
