@@ -55,7 +55,7 @@ end
 ```
 
 - **Absent** (`nil`) means the plugin isn't installed or is disabled.
-- **Look it up at every use**, not once at load: plugins load in alphabetical order, so it may not exist yet when your plugin loads.
+- **Look it up at every use**, not once at load: don't rely on the order KOReader loads plugins in, so it may not exist yet when your plugin loads.
 - **`api`** is the version number (1). A change that breaks callers gets a new number.
 - Every function is **pcall-safe** (it never raises; on an internal error it logs and returns the fallback) and **cheap** (a few sysfs reads; writes only when something changes).
 
