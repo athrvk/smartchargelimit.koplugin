@@ -101,13 +101,13 @@ end
 
 ## Tests (PC)
 
-With LuaJIT (WSL / Linux):
+With LuaJIT (WSL / Linux), from the plugin folder:
 
 ```sh
-cd tests && luajit test_logic.lua     # rules + controller with a fake Kindle
-cd tests && sh test_watchdog.sh       # crash watchdog with a fake sysfs
-for f in *.lua tests/*.lua; do luajit -b "$f" /dev/null; done   # compile check
+sh tests/check_all.sh
 ```
+
+It runs `tests/test_logic.lua` (the rules and the controller, with a fake Kindle), `tests/test_plugin.lua` (main.lua with stubbed KOReader and a fake sysfs), `tests/test_watchdog.sh` (the crash watchdog) and a compile check of every `.lua` file.
 
 ## Files
 
