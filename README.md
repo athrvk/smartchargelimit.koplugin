@@ -1,0 +1,121 @@
+# Smart charge limit for KOReader (Kindle)
+
+Keeps your Kindle's battery between **40 % and 80 %** while it sits on a charger, so it doesn't stay full all day. Works on **USB** and on **Qi / MagSafe** stands, while you read and while other plugins run (the [Desk clock](https://github.com/athrvk/deskclock.koplugin) uses it).
+
+- On a charger, charging **pauses at 80 %** and **switches back on at 40 %**. Both levels can be changed.
+- On a **Qi stand**, the Kindle's wireless receiver is switched off, so the charger idles with its light off. When charging resumes, the charger starts again by itself; no lifting.
+- **Charge to full once** goes to 100 % one time (for a trip, say), then the limit comes back by itself.
+- A status line shows the battery level, the charger (USB, Qi or none) and whether charging is paused.
+
+Tested on a Kindle Paperwhite 5 Signature Edition (firmware 5.19.2, KOReader 2026.07) on USB and on a MagSafe stand. Other Kindles with the same charger chip (bd71827) should work; on other devices the menu says it isn't supported and nothing is touched.
+
+## Install
+
+1. Download the latest release and unzip it.
+2. Copy the `smartchargelimit.koplugin` folder into `koreader/plugins/` on your Kindle.
+3. Restart KOReader.
+4. Turn it on: **Settings (gear) → Device → Smart charge limit → Charge limit**.
+
+## How it behaves
+
+- It checks the battery about **once a minute while KOReader is awake**, and right after you plug in or unplug.
+- **While KOReader itself sleeps** (screensaver), charging is always switched **back on**, because no check runs then. After waking up, the pause carries on if the battery is still above the lower level. So a Kindle that sleeps on a charger charges normally.
+- The Desk clock keeps the limit working while it deep-sleeps between minutes: it asks this plugin to check at every wake.
+- **Hysteresis:** once paused, charging stays off until the battery is down to the lower level, even if you unplug and plug in again. Example: paused at 80 %, unplugged, read down to 65 %, plugged in again: it won't charge until 40 %. Use **Charge to full once**, or turn the limit off, if you need charge now.
+
+## Safety
+
+The charger switches are the same ones Amazon's own software uses. The plugin is careful with them:
+
+- **Qi:** it only ever switches the **wireless receiver** off. It never switches off battery charging alone while on Qi: the charger would keep powering an idle receiver, which drops the link and runs the chip hot.
+- **A receiver that doesn't react:** after a Qi pause it checks that the charger really went quiet. If it didn't, it switches charging back on and turns the limit off until KOReader restarts.
+- **Always back on:** exiting or restarting KOReader, KOReader's own sleep, turning the limit off, a crash and a reboot all switch charging back on.
+  - A crash: a small watchdog in `/tmp` (running only while charging is paused) notices that KOReader is gone and switches charging on.
+  - A reboot or a kernel panic: a state file in KOReader's settings folder tells the next start what to switch back on.
+- **Amazon's thermal protection wins:** if Amazon's thermal code has cut charging (too hot), the plugin never switches it back on over that.
+- **Someone else switched it on** (Amazon's battery service, or a different charger while paused): it pauses again at the next check.
+
+Nothing runs at boot, nothing is installed outside the plugin folder (apart from the watchdog script and its pid file in `/tmp` while paused), and no setting of Amazon's is changed.
+
+## Moving from the Desk clock's charge limit
+
+Desk clock 1.3.0 and older had their own charge limit, which only worked while the clock ran. Newer Desk clock versions use this plugin instead. On its first start this plugin takes over the Desk clock's old setting (on/off and the two levels).
+
+If you use the **USB tablet** plugin, update it too, so only one plugin switches charging.
+
+## For plugin authors
+
+Other plugins can read the status, ask for a check, or keep charging on for a while. The API is a table in KOReader's `PluginShare`:
+
+```lua
+local sc = require("pluginshare").smartcharge
+if sc and sc.api == 1 then
+    sc.check("myplugin")
+end
+```
+
+- **Absent** (`nil`) means the plugin isn't installed or is disabled.
+- **Look it up at every use**, not once at load: plugins load in alphabetical order, so it may not exist yet when your plugin loads.
+- **`api`** is the version number (1). A change that breaks callers gets a new number.
+- Every function is **pcall-safe** (it never raises; on an internal error it logs and returns the fallback) and **cheap** (a few sysfs reads; writes only when something changes).
+
+| Call | Returns | What it does |
+|---|---|---|
+| `sc.supported()` | `{ usb = bool, qi = bool }` | Which switches exist: the battery charge switch (needed for any limit) and the Qi receiver switch. |
+| `sc.status()` | table, see below | The current state. Reads from the last check, so call `check()` first if you need fresh values. |
+| `sc.check(reason)` | `true` while paused | Runs one decision step now. `reason` is a short string for the log. **Call it on every wake if your plugin deep-sleeps the Kindle itself** (`rtcwake` etc.): KOReader's timers don't run then. |
+| `sc.hold(name)` | `true` | Keeps charging **on** while any holder exists. Switches it on at once if paused. `name` is your plugin's name. |
+| `sc.release(name)` | `true` | Drops your hold. The limit applies again from the next check (a second or so). |
+
+`status()` fields:
+
+| Field | Meaning |
+|---|---|
+| `api` | 1 |
+| `enabled` | the user turned the limit on |
+| `active` | enabled, supported, and not turned off by the receiver check |
+| `broken` | `"qi"` if the receiver check turned the limit off this run, else `nil` |
+| `pct` | battery %, from the last check |
+| `charging` | the battery is charging (or full), from the last check |
+| `paused` | this plugin has charging paused now |
+| `source` | `"usb"`, `"qi"` or `"none"`. While paused on Qi the receiver is off, so it still says `"qi"`. |
+| `stop`, `resume` | the two levels (%) |
+| `full_once` | "Charge to full once" is pending |
+| `holds` | list of the names holding charging on |
+| `reason` | why the last pause or resume happened (for the log) |
+
+**Event:** after every pause or resume, the plugin broadcasts the KOReader event `ChargeLimitChanged` with the `status()` table as its argument (on the next UI tick):
+
+```lua
+function MyPlugin:onChargeLimitChanged(status)
+    -- status.paused, status.pct, ...
+end
+```
+
+**Do:**
+- Call `check()` after your own deep sleep wakes the Kindle.
+- Use `hold()` only when your plugin really needs charge (and `release()` when done, also on exit).
+
+**Don't:**
+- Write to the charger files yourself while this plugin is installed: you would fight it.
+
+## Tests (PC)
+
+With LuaJIT (WSL / Linux):
+
+```sh
+cd tests && luajit test_logic.lua     # rules + controller with a fake Kindle
+cd tests && sh test_watchdog.sh       # crash watchdog with a fake sysfs
+for f in *.lua tests/*.lua; do luajit -b "$f" /dev/null; done   # compile check
+```
+
+## Files
+
+- `smartcharge_logic.lua`: the rules (pure, unit-tested).
+- `smartcharge_hw.lua`: every sysfs read and write, the state file and the watchdog.
+- `smartcharge_ctl.lua`: the controller (one per KOReader process).
+- `main.lua`: KOReader glue: menu, timer, events, the API.
+
+## License
+
+AGPL-3.0, like KOReader.
