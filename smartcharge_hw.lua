@@ -200,12 +200,20 @@ function M.clear_state() os.remove(M.STATE_FILE) end
 -- dies while charging is paused (crash, kill, out of memory) it switches
 -- charging back on as the state file says, never over a thermal cut-off.
 -- It runs only while paused; resume clears the state file, then stops it.
--- $4 (sysfs prefix) is for the PC test only.
+-- It first closes every fd it inherited from KOReader (the touch device,
+-- another plugin's FIFO...), so it never keeps one open after KOReader
+-- closes it. $4 (sysfs prefix) is for the PC test only.
 M.WATCHDOG = "/tmp/smartcharge-watchdog.sh"
 M.WATCHDOG_PID = "/tmp/smartcharge-watchdog.pid"
 M.WATCHDOG_SH = [[
 #!/bin/sh
 # smartchargelimit.koplugin crash watchdog (started and stopped by the plugin).
+# (not 0-2, and not the fd the shell reads this script from)
+for f in "/proc/$$/fd/"*; do
+  n=${f##*/}
+  case $n in 0|1|2) continue ;; esac
+  [ "$(readlink "$f")" = "$0" ] || eval "exec $n<&-" 2>/dev/null
+done
 KO=$1; STATE=$2; PIDF=$3; SYS=$4
 echo $$ > "$PIDF"
 while kill -0 "$KO" 2>/dev/null; do sleep 10; done
