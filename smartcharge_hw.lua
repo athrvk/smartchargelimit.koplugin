@@ -208,11 +208,12 @@ M.WATCHDOG_PID = "/tmp/smartcharge-watchdog.pid"
 M.WATCHDOG_SH = [[
 #!/bin/sh
 # smartchargelimit.koplugin crash watchdog (started and stopped by the plugin).
-# (not 0-2, and not the fd the shell reads this script from)
+# (not 0-2, and not the fd the shell reads this script from; /tmp is a link)
+SELF=$(readlink -f "$0")
 for f in "/proc/$$/fd/"*; do
   n=${f##*/}
   case $n in 0|1|2) continue ;; esac
-  [ "$(readlink "$f")" = "$0" ] || eval "exec $n<&-" 2>/dev/null
+  [ "$(readlink -f "$f")" = "$SELF" ] || eval "exec $n<&-" 2>/dev/null
 done
 KO=$1; STATE=$2; PIDF=$3; SYS=$4
 echo $$ > "$PIDF"

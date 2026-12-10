@@ -7,6 +7,8 @@ Keeps your Kindle's battery between **40 % and 80 %** while it sits on a charger
 - **Charge to full once** goes to 100 % one time (for a trip, say), then the limit comes back by itself.
 - A status line shows the battery level, the charger (USB, Qi or none) and whether charging is paused.
 
+![The Smart charge limit menu: paused on a Qi stand at 67 %](docs/menu.png)
+
 Tested on a Kindle Paperwhite 5 Signature Edition (firmware 5.19.2, KOReader 2026.07) on USB and on a MagSafe stand. Other Kindles with the same charger chip (bd71827) should work; on other devices the menu says it isn't supported and nothing is touched.
 
 ## Install
@@ -15,6 +17,8 @@ Tested on a Kindle Paperwhite 5 Signature Edition (firmware 5.19.2, KOReader 202
 2. Copy the `smartchargelimit.koplugin` folder into `koreader/plugins/` on your Kindle.
 3. Restart KOReader.
 4. Turn it on: **Settings (gear) → Device → Smart charge limit → Charge limit**.
+
+<img src="docs/device-menu.png" width="400" alt="Smart charge limit in KOReader's Device settings">
 
 ## How it behaves
 

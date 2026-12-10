@@ -60,5 +60,18 @@ check "watchdog still waiting" "$(kill -0 $WDPID 2>/dev/null && echo yes)" yes
 wait "$WDPID"
 check "then restored once KOReader is gone" "$(cat "$W/sys/sys/class/power_supply/bd71827_bat/charging")" 1
 
+# Same, started through a symlinked folder (on the Kindle /tmp -> /var/tmp):
+# it must still find and keep its own script fd, and keep working.
+setup "chg=1" 1 0
+ln -s "$W" "$W/link"
+sleep 3 & KOPID=$!
+$WDSH "$W/link/wd.sh" "$KOPID" "$W/state" "$W/wd.pid" "$W/sys" 9</dev/zero &
+WDPID=$!
+sleep 1
+check "via a link: inherited fd closed" "$(ls /proc/$WDPID/fd 2>/dev/null | grep -cx '9')" 0
+check "via a link: still waiting" "$(kill -0 $WDPID 2>/dev/null && echo yes)" yes
+wait "$WDPID"
+check "via a link: restored" "$(cat "$W/sys/sys/class/power_supply/bd71827_bat/charging")" 1
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
