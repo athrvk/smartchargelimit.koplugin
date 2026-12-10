@@ -144,13 +144,14 @@ function M.wpc_thermal_limit() return read_num(p(WPC_LIMIT)) end
 -- ---------------------------------------------------------------- switches
 
 -- Pause charging (see logic.pause_plan). `before(plan)` runs before any
--- switch moves, so the state file and the watchdog are in place first.
+-- switch moves, so the state file and the watchdog are in place first; if it
+-- returns false nothing is switched and this returns nil.
 -- Returns the plan.
 function M.pause_charging(prev, before)
     local qi = M.on_qi()
     local wpc_on = M.wireless_switch_supported() and M.wireless_enabled() == true
     local plan, w_wpc, w_chg = logic.pause_plan(prev, qi, wpc_on, wpc_on and M.wpc_thermal_limit() or nil)
-    if before then before(plan) end
+    if before and before(plan) == false then return nil end
     if w_wpc then write_file(p(WPC_SWITCH), "0") end
     if w_chg then write_file(p(CHARGE_SWITCH), "0") end
     return plan

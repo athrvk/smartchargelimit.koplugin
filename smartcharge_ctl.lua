@@ -28,6 +28,8 @@ local Ctl = {
     booted = false,
     paused = false,
     relatch = false,      -- a pause undone only by KOReader's suspend continues
+    suspended = false,    -- between KOReader's Suspend and Resume: never pause
+    down = false,         -- KOReader is exiting: never pause again
     plan = nil,           -- what our pause switched off (chg / wpc / tlnz)
     qi_since = nil,       -- wall time of a Qi pause still to be verified
     broken = nil,         -- why the limit turned itself off (this run)
@@ -115,10 +117,19 @@ function Ctl.set_paused(paused, why)
     local hw = Ctl.hw
     if paused then
         local was_qi = hw.on_qi()
-        Ctl.plan = hw.pause_charging(Ctl.plan, function(plan)
-            hw.save_state(plan)
-            hw.start_watchdog()
+        local plan = hw.pause_charging(Ctl.plan, function(plan)
+            -- No crash safety net, no pause.
+            if not hw.save_state(plan) then return false end
+            if not hw.start_watchdog() then pcall(hw.clear_state); return false end
         end)
+        if not plan then
+            log("warn", "smartcharge: could not write the state file or start the watchdog; limit off")
+            Ctl.broken = "state"
+            if Ctl.paused then Ctl.set_paused(false, "no crash safety net") end
+            notify()
+            return
+        end
+        Ctl.plan = plan
         -- Later: the charger must really have gone off (the switch file only
         -- reflects a software flag, not the pin).
         Ctl.qi_since = was_qi and Ctl.now() or nil
@@ -148,7 +159,16 @@ function Ctl.check(reason)
         Ctl.relatch = false
         return false
     end
-    if not pct then return Ctl.paused end
+    -- KOReader is going to sleep or exiting: charging stays on (a late timer,
+    -- a Charging event or an API call must not pause it again).
+    if Ctl.suspended or Ctl.down then
+        if Ctl.paused then Ctl.set_paused(false, Ctl.down and "exit" or "KOReader suspend") end
+        return false
+    end
+    if not pct then
+        if Ctl.paused then Ctl.set_paused(false, "battery level unreadable") end
+        return false
+    end
     if s.full_once and logic.full_reached(pct, status) then
         if Ctl.clear_full_once then pcall(Ctl.clear_full_once) end
         s.full_once = false
@@ -156,7 +176,12 @@ function Ctl.check(reason)
     end
     if Ctl.qi_since and Ctl.paused and Ctl.now() - Ctl.qi_since >= logic.QI_VERIFY_S then
         Ctl.qi_since = nil
-        if hw.on_qi() then
+        if hw.on_qi() and hw.wireless_enabled() == true then
+            -- Something switched the receiver back on (e.g. a thermal-limit
+            -- write): pause again, with a fresh check window.
+            Ctl.set_paused(true, "re-pause: Qi receiver was on again")
+            return Ctl.paused
+        elseif hw.on_qi() then
             log("warn", "smartcharge: Qi charger still on after switching the receiver off; limit off")
             Ctl.set_paused(false, "Qi switch had no effect")
             Ctl.broken = "qi"
@@ -185,10 +210,16 @@ end
 -- sleeps, so switch charging back on; the next check after resume carries
 -- the pause on (relatch) unless the battery fell to the resume level.
 function Ctl.suspend()
+    Ctl.suspended = true
     if Ctl.paused then
         Ctl.set_paused(false, "KOReader suspend")
         Ctl.relatch = true
     end
+end
+
+-- KOReader woke up: checks may pause again.
+function Ctl.resume()
+    Ctl.suspended = false
 end
 
 -- KOReader exits / restarts / reboots / powers off: switch charging back on.
@@ -196,6 +227,7 @@ end
 function Ctl.shutdown(why)
     local hw = Ctl.hw
     if not hw then return end
+    Ctl.down = true
     if Ctl.paused then
         Ctl.set_paused(false, why or "exit")
     else
@@ -225,6 +257,7 @@ end
 -- PC tests only: back to a fresh process.
 function Ctl._reset()
     Ctl.booted, Ctl.paused, Ctl.relatch, Ctl.plan = false, false, false, nil
+    Ctl.suspended, Ctl.down = false, false
     Ctl.qi_since, Ctl.broken, Ctl.holds, Ctl.last, Ctl.last_reason = nil, nil, {}, nil, nil
 end
 

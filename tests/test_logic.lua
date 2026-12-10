@@ -128,7 +128,7 @@ local function fake_hw()
         local qi = hw.on_qi()
         local wpc_on = hw.wireless_switch_supported() and hw.wireless_enabled() == true
         local p, w_wpc, w_chg = L.pause_plan(prev, qi, wpc_on, wpc_on and hw.wpc_thermal_limit() or nil)
-        if before then before(p) end
+        if before and before(p) == false then return nil end
         if w_wpc then dev.wpc_sw = 0; ops[#ops + 1] = "wpc=0" end
         if w_chg then dev.chg_sw = 0; ops[#ops + 1] = "chg=0" end
         return p
@@ -140,10 +140,16 @@ local function fake_hw()
         if wc then dev.chg_sw = 1; ops[#ops + 1] = "chg=1" end
         if ww then dev.wpc_sw = 1; ops[#ops + 1] = "wpc=1" end
     end
-    function hw.save_state(t) dev.state = { chg = t.chg, wpc = t.wpc, tlnz = t.tlnz }; ops[#ops + 1] = "state"; return true end
+    function hw.save_state(t)
+        if dev.state_fail then return false end
+        dev.state = { chg = t.chg, wpc = t.wpc, tlnz = t.tlnz }; ops[#ops + 1] = "state"; return true
+    end
     function hw.load_state() return dev.state end
     function hw.clear_state() dev.state = nil; ops[#ops + 1] = "clear" end
-    function hw.start_watchdog() dev.wd = true; ops[#ops + 1] = "wd+" end
+    function hw.start_watchdog()
+        if dev.wd_fail then return false end
+        dev.wd = true; ops[#ops + 1] = "wd+"; return true
+    end
     function hw.stop_watchdog() dev.wd = false; ops[#ops + 1] = "wd-" end
     return hw
 end
@@ -281,9 +287,9 @@ Ctl.check("t")
 Ctl.suspend()
 eq(Ctl.paused, false, "suspend: charging on"); eq(dev.chg_sw, 1, "suspend: switch on"); eq(dev.state, nil, "suspend: state cleared")
 eq(dev.wd, false, "suspend: watchdog stopped")
-dev.pct = 70
+dev.pct = 70; Ctl.resume()
 eq(Ctl.check("resume"), true, "resume at 70: pause carries on")
-Ctl.suspend(); dev.pct = 35
+Ctl.suspend(); dev.pct = 35; Ctl.resume()
 eq(Ctl.check("resume"), false, "resume at 35: charging")
 -- suspend while not paused does nothing
 fresh{ usb = true, pct = 60 }; Ctl.suspend(); eq(opstr(), "", "suspend unpaused: no writes")
@@ -331,6 +337,59 @@ eq(dev.state, nil, "boot under thermal cut: state cleared")
 fresh{ usb = true, chg_sw = 0 }
 dev.state = { chg = 1 }; Ctl._reset(); Ctl.boot()
 eq(dev.chg_sw, 1, "boot without a cut: switched on")
+
+-- Review fixes (Fable, 2026-12-11) -------------------------------------------
+
+-- Between KOReader's Suspend and Resume nothing pauses again: not a late
+-- timer, not a Charging event, not an API call.
+fresh{ usb = true, pct = 85 }
+Ctl.check("t"); eq(Ctl.paused, true, "latch: paused first")
+Ctl.suspend(); ops = {}
+eq(Ctl.check("timer"), false, "latch: late check after suspend does not pause")
+eq(Ctl.check("deskclock"), false, "latch: API check after suspend does not pause")
+eq(dev.chg_sw, 1, "latch: charging stays on"); eq(opstr(), "", "latch: no writes")
+Ctl.resume()
+eq(Ctl.check("event"), true, "latch: paused again after resume")
+-- suspend while not paused still latches
+fresh{ usb = true, pct = 85 }
+Ctl.suspend(); eq(Ctl.check("t"), false, "latch unpaused: no pause while suspended")
+Ctl.resume(); eq(Ctl.check("t"), true, "latch unpaused: pauses after resume")
+-- after shutdown, never again
+fresh{ usb = true, pct = 85 }
+Ctl.check("t"); Ctl.shutdown("exit"); ops = {}
+eq(Ctl.check("late"), false, "down: late check does not pause"); eq(opstr(), "", "down: no writes")
+
+-- No state file, no pause (and nothing switched)
+fresh{ usb = true, pct = 85, state_fail = true }
+eq(Ctl.check("t"), false, "state fail: not paused")
+eq(dev.chg_sw, 1, "state fail: battery switch untouched"); eq(dev.wpc_sw, 1, "state fail: receiver untouched")
+eq(Ctl.broken, "state", "state fail: limit off for this run")
+eq(Ctl.check("t"), false, "state fail: stays off")
+-- No watchdog, no pause; the state file is removed again
+fresh{ usb = true, pct = 85, wd_fail = true }
+eq(Ctl.check("t"), false, "wd fail: not paused")
+eq(dev.chg_sw, 1, "wd fail: battery switch untouched"); eq(dev.state, nil, "wd fail: state file removed")
+eq(opstr(), "state,clear", "wd fail: only state then clear")
+-- A failed re-pause while paused switches charging back on
+fresh{ usb = true, pct = 85 }
+Ctl.check("t"); dev.chg_sw = 1; dev.state_fail = true
+eq(Ctl.check("t"), false, "re-pause fail: switched on"); eq(dev.state, nil, "re-pause fail: state cleared")
+
+-- Qi verify: receiver switched back on by something else -> pause again
+fresh{ puck = true, pct = 85 }
+eq(Ctl.check("t"), true, "qi re-enable: paused")
+dev.wpc_sw = 1; clock = clock + L.QI_VERIFY_S; ops = {}
+eq(Ctl.check("t"), true, "qi re-enable: paused again, not broken")
+eq(Ctl.broken, nil, "qi re-enable: not broken"); eq(dev.wpc_sw, 0, "qi re-enable: receiver off again")
+eq(dev.chg_sw, 1, "qi re-enable: battery switch never touched")
+clock = clock + L.QI_VERIFY_S
+eq(Ctl.check("t"), true, "qi re-enable: fresh window passes")
+-- (a receiver that ignores its switch is still caught: see "stuck Qi" above)
+
+-- Unreadable battery level: switch back on
+fresh{ usb = true, pct = 85 }
+Ctl.check("t"); dev.pct = nil
+eq(Ctl.check("t"), false, "pct nil: switched on"); eq(dev.chg_sw, 1, "pct nil: battery switch on")
 
 print(("%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

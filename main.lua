@@ -164,6 +164,7 @@ end
 -- KOReader's own sleep: no timers run, so charging goes back on until resume.
 function SmartChargeLimit:onSuspend()
     if IS_KINDLE then
+        UIManager:unschedule(tick_fn)
         UIManager:unschedule(soon_fn)
         local ok, err = pcall(Ctl.suspend)
         if not ok then logger.err("smartcharge: suspend:", err) end
@@ -171,6 +172,7 @@ function SmartChargeLimit:onSuspend()
 end
 
 function SmartChargeLimit:onResume()
+    if IS_KINDLE then pcall(Ctl.resume) end
     if IS_KINDLE and settings().enabled then
         check_soon(2)
         schedule()

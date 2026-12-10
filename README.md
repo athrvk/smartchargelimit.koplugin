@@ -38,6 +38,9 @@ The charger switches are the same ones Amazon's own software uses. The plugin is
   - A reboot or a kernel panic: a state file in KOReader's settings folder tells the next start what to switch back on.
 - **Amazon's thermal protection wins:** if Amazon's thermal code has cut charging (too hot), the plugin never switches it back on over that.
 - **Someone else switched it on** (Amazon's battery service, or a different charger while paused): it pauses again at the next check.
+- **No safety net, no pause:** if the state file can't be written or the watchdog can't start, it doesn't pause, and turns the limit off until KOReader restarts. If the battery level can't be read, charging goes back on.
+
+One limit: if the Qi receiver's thermal power limit already read 0 when charging was paused, a later thermal cut by Amazon on the receiver can't be told apart, and resuming switches the receiver back on. This needs the Kindle to overheat while it isn't charging, so it's unlikely.
 
 Nothing runs at boot, nothing is installed outside the plugin folder (apart from the watchdog script and its pid file in `/tmp` while paused), and no setting of Amazon's is changed.
 
@@ -46,6 +49,11 @@ Nothing runs at boot, nothing is installed outside the plugin folder (apart from
 Desk clock 1.3.0 and older had their own charge limit, which only worked while the clock ran. Newer Desk clock versions use this plugin instead. On its first start this plugin takes over the Desk clock's old setting (on/off and the two levels).
 
 If you use the **USB tablet** plugin, update it too, so only one plugin switches charging.
+
+## Plugins that use it
+
+- [Desk clock](https://github.com/athrvk/deskclock.koplugin): a clock and pomodoro timer for a Kindle on a stand. It asks this plugin to check at every wake, so the limit keeps working while the clock deep-sleeps.
+- [USB tablet](https://github.com/athrvk/usbtablet.koplugin) (soon): uses your Kindle as a drawing tablet over USB. Its own charge limit moves to this plugin.
 
 ## For plugin authors
 
@@ -98,7 +106,7 @@ end
 
 **Do:**
 - Call `check()` after your own deep sleep wakes the Kindle.
-- Use `hold()` only when your plugin really needs charge (and `release()` when done, also on exit).
+- Use `hold()` only when your plugin really needs charge (and `release()` when done, also on exit). A hold that's never released lasts until KOReader restarts.
 
 **Don't:**
 - Write to the charger files yourself while this plugin is installed: you would fight it.

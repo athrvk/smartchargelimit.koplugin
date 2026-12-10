@@ -127,6 +127,10 @@ eq(sub[4].text_func(), "Switch back on at: 35 %", "resume item")
 -- KOReader suspend: back on; resume: paused again
 inst:onSuspend()
 eq(get(PS .. "bd71827_bat/charging"), "1", "suspend: charging on")
+-- a Charging event and the pending timer between Suspend and Resume
+inst:onCharging(); run_tasks(); run_tasks()
+eq(get(PS .. "bd71827_bat/charging"), "1", "suspend: late event/timer does not pause again")
+eq(api.check("deskclock"), false, "suspend: API check does not pause")
 inst:onResume(); run_tasks(); run_tasks()
 eq(get(PS .. "bd71827_bat/charging"), "0", "resume: paused again")
 
