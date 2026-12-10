@@ -54,6 +54,20 @@ One limit: if the Qi receiver's thermal power limit already read 0 when charging
 
 Nothing runs at boot, nothing is installed outside the plugin folder (apart from the watchdog script and its pid file in `/tmp` while paused), and no setting of Amazon's is changed.
 
+## Battery impact (measured)
+
+One 5-minute reading, Kindle Paperwhite 5 SE on USB, charging paused at 65 %, KOReader awake. The figures come from the battery gauge (`bd71827_bat`).
+
+| | Battery drain |
+|---|---|
+| Paused, on USB (this plugin) | **about 2–5 mA on average**; the charge dropped 1 mAh in 5 minutes |
+| For comparison: KOReader awake, unplugged | about 12–33 mA |
+
+- **Paused doesn't mean running on battery.** The charger still powers most of the Kindle, so the battery drifts down only slowly. Going from 60 % to 55 % (about 85 mAh) takes roughly a day of the Kindle being awake.
+- **The plugin's own cost is close to nothing.** The safety watchdog used 0.08 s of CPU in about 13 minutes. The once-a-minute check only reads a few files.
+- **Short spikes:** the current jumped to about 11–22 mA once a minute. They may be the check or other KOReader activity; this reading didn't separate the two.
+- On a Qi stand, the receiver is off while paused, so the Kindle runs fully on battery. Expect the normal unplugged drain there (not measured yet).
+
 ## Moving from the Desk clock's charge limit
 
 Desk clock 1.3.0 and older had their own charge limit, which only worked while the clock ran. Newer Desk clock versions use this plugin instead. On its first start this plugin takes over the Desk clock's old setting (on/off and the two levels).
