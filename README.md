@@ -72,12 +72,16 @@ One 5-minute reading, Kindle Paperwhite 5 SE on USB, charging paused at 65 %, KO
 
 Desk clock 1.3.0 and older had their own charge limit, which only worked while the clock ran. Newer Desk clock versions use this plugin instead. On its first start this plugin takes over the Desk clock's old setting (on/off and the two levels).
 
-If you use the **USB tablet** plugin, update it too, so only one plugin switches charging.
+## Moving from USB tablet's charge limit
+
+USB tablet 0.4.0 and older had their own charge limit, which only worked during a tablet session. From [USB tablet 0.5.0](https://github.com/athrvk/usbtablet.koplugin/releases/tag/v0.5.0) it uses this plugin instead. Its old setting is not taken over, so turn the limit on here if you want it.
+
+Update USB tablet to 0.5.0 or newer before you turn this plugin on. An older USB tablet with its limit on and this plugin would both switch charging.
 
 ## Plugins that use it
 
 - [Desk clock](https://github.com/athrvk/deskclock.koplugin): a clock and pomodoro timer for a Kindle on a stand. It asks this plugin to check at every wake, so the limit keeps working while the clock deep-sleeps.
-- [USB tablet](https://github.com/athrvk/usbtablet.koplugin) (soon): uses your Kindle as a drawing tablet over USB. Its own charge limit moves to this plugin.
+- [USB tablet](https://github.com/athrvk/usbtablet.koplugin) 0.5.0 or newer: uses your Kindle as a drawing tablet over USB. It asks this plugin to check when a session starts, and its Settings screen shows this plugin's state.
 
 ## For plugin authors
 
