@@ -213,7 +213,7 @@ local function status_line()
     local what
     if Ctl.broken == "qi" then what = _("limit off: the Qi switch didn't react")
     elseif not Ctl.supported().usb then what = _("no charge switch on this Kindle")
-    elseif Ctl.paused then what = _("paused")
+    elseif Ctl.paused then what = _("charging paused")
     elseif st.charging then what = _("charging")
     else what = _("not charging") end
     return T(_("Status: %1 %, %2, %3"), st.pct or "?", src, what)
@@ -238,6 +238,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
         sub_item_table = {
             {
                 text_func = status_line,
+                help_text = _("Battery level, charger and what the limit is doing right now. Tap to check again."),
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     check("menu")
@@ -246,8 +247,8 @@ function SmartChargeLimit:addToMainMenu(menu_items)
                 separator = true,
             },
             {
-                text = _("Charge limit"),
-                help_text = _("On a charger (USB or Qi), charging pauses at the first level and switches back on at the second, so the battery doesn't sit full all day. On Qi the Kindle's wireless receiver is switched off, so the charger idles with its light off, and starts again by itself when charging resumes.\n\nWhile KOReader itself sleeps, and after you exit KOReader, charging is always back on. Also after a crash or a reboot."),
+                text = _("Limit charging"),
+                help_text = _("Keeps the battery from sitting at 100 % on a charger, which wears it out faster. Charging pauses at the upper level and starts again at the lower one. Works on USB and Qi (on Qi the charger goes idle with its light off, and wakes again by itself).\n\nSafe by design: charging always comes back on when KOReader sleeps or exits, and after a crash or a reboot."),
                 enabled_func = function() return IS_KINDLE end,
                 checked_func = function() return settings().enabled end,
                 callback = function()
@@ -260,6 +261,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
             },
             {
                 text_func = function() return T(_("Pause charging at: %1 %"), settings().stop) end,
+                help_text = _("Charging stops when the battery reaches this level. 80 % is a good balance between battery life and a full day of use."),
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     local s = settings()
@@ -273,11 +275,12 @@ function SmartChargeLimit:addToMainMenu(menu_items)
                 end,
             },
             {
-                text_func = function() return T(_("Switch back on at: %1 %"), settings().resume) end,
+                text_func = function() return T(_("Resume charging at: %1 %"), settings().resume) end,
+                help_text = _("Once paused, charging starts again only when the battery is down to this level, even if you unplug and plug in again in between. Keep it well below the pause level so the charger doesn't switch on and off all the time."),
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     local s = settings()
-                    spin(_("Switch charging back on at"), s.resume, 5, s.stop - logic.MIN_GAP, logic.DEFAULT_RESUME, function(v)
+                    spin(_("Resume charging at"), s.resume, 5, s.stop - logic.MIN_GAP, logic.DEFAULT_RESUME, function(v)
                         local s2 = settings()
                         s2.stop, s2.resume = logic.limits(s2.stop, v)
                         save_settings(s2)
@@ -285,10 +288,11 @@ function SmartChargeLimit:addToMainMenu(menu_items)
                         if touchmenu_instance then touchmenu_instance:updateItems() end
                     end)
                 end,
+                separator = true,
             },
             {
-                text = _("Charge to full once"),
-                help_text = _("Charge to 100 % one time (for a trip, say). When the battery is full, the limit comes back by itself."),
+                text = _("Charge to 100 % once"),
+                help_text = _("Need a full battery, e.g. for a trip? Turn this on and the Kindle charges to 100 % one time. Once it's full, the limit turns itself back on."),
                 enabled_func = function() return IS_KINDLE and settings().enabled end,
                 checked_func = function() return settings().full_once == true end,
                 callback = function()

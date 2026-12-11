@@ -12,7 +12,7 @@ A [KOReader](https://github.com/koreader/koreader) plugin for jailbroken Kindles
 
 - On a charger, charging **pauses at 80 %** and **switches back on at 40 %**. Both levels can be changed.
 - On a **Qi stand**, the Kindle's wireless receiver is switched off, so the charger idles with its light off. When charging resumes, the charger starts again by itself; no lifting.
-- **Charge to full once** goes to 100 % one time (for a trip, say), then the limit comes back by itself.
+- **Charge to 100 % once** goes to 100 % one time (for a trip, say), then the limit comes back by itself.
 - A status line shows the battery level, the charger (USB, Qi or none) and whether charging is paused.
 
 ![The Smart charge limit menu: paused on a Qi stand at 67 %](docs/menu.png)
@@ -35,7 +35,7 @@ The plugin is also tagged `koreader-plugin`, so you can find and install it with
 - It checks the battery about **once a minute while KOReader is awake**, and right after you plug in or unplug.
 - **While KOReader itself sleeps** (screensaver), charging is always switched **back on**, because no check runs then. After waking up, the pause carries on if the battery is still above the lower level. So a Kindle that sleeps on a charger charges normally.
 - The Desk clock keeps the limit working while it deep-sleeps between minutes: it asks this plugin to check at every wake.
-- **Hysteresis:** once paused, charging stays off until the battery is down to the lower level, even if you unplug and plug in again. Example: paused at 80 %, unplugged, read down to 65 %, plugged in again: it won't charge until 40 %. Use **Charge to full once**, or turn the limit off, if you need charge now.
+- **Hysteresis:** once paused, charging stays off until the battery is down to the lower level, even if you unplug and plug in again. Example: paused at 80 %, unplugged, read down to 65 %, plugged in again: it won't charge until 40 %. Use **Charge to 100 % once**, or turn the limit off, if you need charge now.
 
 ## Safety
 

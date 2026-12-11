@@ -122,7 +122,7 @@ local line = sub[1].text_func()
 eq(line:find("85", 1, true) ~= nil, true, "status line has % (" .. line .. ")")
 eq(line:find("paused", 1, true) ~= nil, true, "status line says paused")
 eq(sub[3].text_func(), "Pause charging at: 75 %", "stop item")
-eq(sub[4].text_func(), "Switch back on at: 35 %", "resume item")
+eq(sub[4].text_func(), "Resume charging at: 35 %", "resume item")
 
 -- KOReader suspend: back on; resume: paused again
 inst:onSuspend()
