@@ -13,6 +13,9 @@ M.DEFAULT_STOP = 80
 M.DEFAULT_RESUME = 40
 M.MIN_GAP = 5           -- resume is always at least this far below stop
 M.QI_VERIFY_S = 45      -- after a Qi pause, judge the receiver no sooner than this
+M.SLEEP_KEEP_MARGIN = 10 -- stay paused through sleep only this far above resume
+M.REPAUSE_MAX = 3       -- more re-pauses than this within REPAUSE_WINDOW_S:
+M.REPAUSE_WINDOW_S = 600 -- something keeps undoing the pause, so the limit turns off
 
 -- Sanitised limits: stop in 50..100, resume in 5..stop-MIN_GAP.
 function M.limits(stop, resume)
@@ -51,6 +54,20 @@ function M.want_paused(i)
         want = (not i.qi) or (i.wpc_ok and true or false)
     end
     return want
+end
+
+--[[
+Stay paused while KOReader sleeps? Asleep the Kindle draws about 1-2 mA, so
+it can't fall SLEEP_KEEP_MARGIN points in one sleep; nearer the resume level
+charging goes back on for the sleep, as before. Never while held.
+]]
+function M.keep_asleep(pct, resume, held)
+    return not held and pct ~= nil and pct >= resume + M.SLEEP_KEEP_MARGIN
+end
+
+-- A pause that switched off only the Qi receiver (not the battery switch).
+function M.qi_only_plan(plan)
+    return type(plan) == "table" and plan.wpc == 1 and plan.chg ~= 1
 end
 
 -- "Charge to full once" is done: the battery reads 100 % or Full.

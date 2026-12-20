@@ -33,7 +33,9 @@ The plugin is also tagged `koreader-plugin`, so you can find and install it with
 ## How it behaves
 
 - It checks the battery about **once a minute while KOReader is awake**, and right after you plug in or unplug.
-- **While KOReader itself sleeps** (screensaver), charging is always switched **back on**, because no check runs then. After waking up, the pause carries on if the battery is still above the lower level. So a Kindle that sleeps on a charger charges normally.
+- **While KOReader itself sleeps** (screensaver), no check runs. If the battery is at least 10 points above the lower level, the pause simply **holds through the sleep**: a sleeping Kindle uses so little power that it can't get near the lower level in one sleep. Closer to the lower level, charging is switched **back on** for the sleep, and the pause carries on after waking if the battery is still above the lower level.
+  - So a Kindle paused on a Qi stand stays idle (light off) while asleep. Waking it doesn't restart charging either: that happens at the lower level. Use **Charge to 100 % once** if you need charge now.
+  - On Qi the battery powers the sleeping Kindle, and nothing checks it until it wakes. A normal sleep uses about 2 mA (about 10 % in 3-4 days), but a Kindle left asleep on the stand for weeks, or one with a fault that drains it faster, can run flat. On USB this can't happen: the cable powers the Kindle while charging is paused.
 - The Desk clock keeps the limit working while it deep-sleeps between minutes: it asks this plugin to check at every wake.
 - **Hysteresis:** once paused, charging stays off until the battery is down to the lower level, even if you unplug and plug in again. Example: paused at 80 %, unplugged, read down to 65 %, plugged in again: it won't charge until 40 %. Use **Charge to 100 % once**, or turn the limit off, if you need charge now.
 
@@ -43,11 +45,12 @@ The charger switches are the same ones Amazon's own software uses. The plugin is
 
 - **Qi:** it only ever switches the **wireless receiver** off. It never switches off battery charging alone while on Qi: the charger would keep powering an idle receiver, which drops the link and runs the chip hot.
 - **A receiver that doesn't react:** after a Qi pause it checks that the charger really went quiet. If it didn't, it switches charging back on and turns the limit off until KOReader restarts.
-- **Always back on:** exiting or restarting KOReader, KOReader's own sleep, turning the limit off, a crash and a reboot all switch charging back on.
+- **Always back on:** exiting or restarting KOReader, turning the limit off, a crash and a reboot all switch charging back on. So does KOReader's own sleep near the lower level (see above).
   - A crash: a small watchdog in `/tmp` (running only while charging is paused) notices that KOReader is gone and switches charging on.
   - A reboot or a kernel panic: a state file in KOReader's settings folder tells the next start what to switch back on.
 - **Amazon's thermal protection wins:** if Amazon's thermal code has cut charging (too hot), the plugin never switches it back on over that.
 - **Someone else switched it on** (Amazon's battery service, or a different charger while paused): it pauses again at the next check.
+- **No fighting:** if something else (such as Amazon's own heat protection) keeps switching charging back on, more than 3 times in 10 minutes, the plugin stops pausing, switches charging on and turns the limit off until KOReader restarts.
 - **No safety net, no pause:** if the state file can't be written or the watchdog can't start, it doesn't pause, and turns the limit off until KOReader restarts. If the battery level can't be read, charging goes back on.
 
 One limit: if the Qi receiver's thermal power limit already read 0 when charging was paused, a later thermal cut by Amazon on the receiver can't be told apart, and resuming switches the receiver back on. This needs the Kindle to overheat while it isn't charging, so it's unlikely.
@@ -114,7 +117,7 @@ end
 | `api` | 1 |
 | `enabled` | the user turned the limit on |
 | `active` | enabled, supported, and not turned off by the receiver check |
-| `broken` | `"qi"` if the receiver check turned the limit off this run, else `nil` |
+| `broken` | why the limit turned itself off this run: `"qi"` (the receiver didn't react), `"repause"` (charging kept coming back on), `"state"` (no crash safety net); else `nil` |
 | `pct` | battery %, from the last check |
 | `charging` | the battery is charging (or full), from the last check |
 | `paused` | this plugin has charging paused now |

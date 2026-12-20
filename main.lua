@@ -212,6 +212,8 @@ local function status_line()
     local src = SOURCE_NAME[logic.source(st.usb, st.qi, Ctl.plan)]
     local what
     if Ctl.broken == "qi" then what = _("limit off: the Qi switch didn't react")
+    elseif Ctl.broken == "repause" then what = _("limit off: charging kept coming back on")
+    elseif Ctl.broken == "state" then what = _("limit off: couldn't save its safety file")
     elseif not Ctl.supported().usb then what = _("no charge switch on this Kindle")
     elseif Ctl.paused then what = _("charging paused")
     elseif st.charging then what = _("charging")
@@ -248,7 +250,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
             },
             {
                 text = _("Limit charging"),
-                help_text = _("Keeps the battery from sitting at 100 % on a charger, which wears it out faster. Charging pauses at the upper level and starts again at the lower one. Works on USB and Qi (on Qi the charger goes idle with its light off, and wakes again by itself).\n\nSafe by design: charging always comes back on when KOReader sleeps or exits, and after a crash or a reboot."),
+                help_text = _("Keeps the battery from sitting at 100 % on a charger, which wears it out faster. Charging pauses at the upper level and starts again at the lower one. Works on USB and Qi (on Qi the charger goes idle with its light off, and wakes again by itself).\n\nWhile KOReader sleeps the pause holds if the battery is well above the lower level; nearer to it, charging comes back on for the sleep.\n\nSafe by design: charging always comes back on when KOReader exits, and after a crash or a reboot."),
                 enabled_func = function() return IS_KINDLE end,
                 checked_func = function() return settings().enabled end,
                 callback = function()

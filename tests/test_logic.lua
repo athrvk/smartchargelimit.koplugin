@@ -124,8 +124,8 @@ local function fake_hw()
     function hw.charging() return hw.charging_allowed() and (dev.usb or hw.on_qi()) end
     function hw.thermal_charge_cut() return dev.cut end
     function hw.wpc_thermal_limit() return dev.wpc_lim end
-    function hw.pause_charging(prev, before)
-        local qi = hw.on_qi()
+    function hw.pause_charging(prev, before, qi_hint)
+        local qi = hw.on_qi() or (qi_hint and not dev.usb) or false
         local wpc_on = hw.wireless_switch_supported() and hw.wireless_enabled() == true
         local p, w_wpc, w_chg = L.pause_plan(prev, qi, wpc_on, wpc_on and hw.wpc_thermal_limit() or nil)
         if before and before(p) == false then return nil end
@@ -281,15 +281,15 @@ eq(cfg.full_once, false, "full once cleared")
 dev.pct = 90
 eq(Ctl.check("t"), true, "after full once: limit holds")
 
--- KOReader suspend / resume (relatch)
+-- KOReader suspend / resume (relatch): near the resume level (45 < 40 + 10)
 fresh{ usb = true, pct = 85 }
-Ctl.check("t")
+Ctl.check("t"); dev.pct = 45
 Ctl.suspend()
 eq(Ctl.paused, false, "suspend: charging on"); eq(dev.chg_sw, 1, "suspend: switch on"); eq(dev.state, nil, "suspend: state cleared")
 eq(dev.wd, false, "suspend: watchdog stopped")
 dev.pct = 70; Ctl.resume()
 eq(Ctl.check("resume"), true, "resume at 70: pause carries on")
-Ctl.suspend(); dev.pct = 35; Ctl.resume()
+dev.pct = 45; Ctl.suspend(); dev.pct = 35; Ctl.resume()
 eq(Ctl.check("resume"), false, "resume at 35: charging")
 -- suspend while not paused does nothing
 fresh{ usb = true, pct = 60 }; Ctl.suspend(); eq(opstr(), "", "suspend unpaused: no writes")
@@ -344,12 +344,125 @@ eq(dev.chg_sw, 1, "boot without a cut: switched on")
 -- timer, not a Charging event, not an API call.
 fresh{ usb = true, pct = 85 }
 Ctl.check("t"); eq(Ctl.paused, true, "latch: paused first")
-Ctl.suspend(); ops = {}
+dev.pct = 45; Ctl.suspend(); ops = {}
 eq(Ctl.check("timer"), false, "latch: late check after suspend does not pause")
 eq(Ctl.check("deskclock"), false, "latch: API check after suspend does not pause")
 eq(dev.chg_sw, 1, "latch: charging stays on"); eq(opstr(), "", "latch: no writes")
 Ctl.resume()
 eq(Ctl.check("event"), true, "latch: paused again after resume")
+
+-- Review fixes (Fable, 2026-12-20) -------------------------------------------
+
+-- Well above the resume level the pause holds through sleep: no writes at
+-- suspend, late checks change nothing, and it is still paused after wake.
+fresh{ puck = true, pct = 85 }
+Ctl.check("t"); eq(dev.wpc_sw, 0, "keep asleep: Qi paused first")
+ops = {}; Ctl.suspend()
+eq(Ctl.paused, true, "keep asleep: still paused"); eq(opstr(), "", "keep asleep: no writes at suspend")
+eq(dev.state ~= nil, true, "keep asleep: state file kept"); eq(dev.wd, true, "keep asleep: watchdog kept")
+eq(Ctl.check("timer"), true, "keep asleep: late check keeps the pause"); eq(opstr(), "", "keep asleep: late check no writes")
+Ctl.resume(); clock = clock + 3600
+eq(Ctl.check("event"), true, "keep asleep: paused after wake"); eq(opstr(), "", "keep asleep: wake no writes")
+eq(dev.wpc_sw, 0, "keep asleep: receiver still off")
+-- at exactly resume + margin it holds; one below, it hands back
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); dev.pct = 50; Ctl.suspend()
+eq(Ctl.paused, true, "keep asleep at 50 (40+10)")
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); dev.pct = 49; Ctl.suspend()
+eq(Ctl.paused, false, "hand back at 49"); eq(dev.chg_sw, 1, "hand back at 49: battery on")
+-- held, limit off, unreadable battery: hand back as before
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); cfg.enabled = false; Ctl.suspend()
+eq(Ctl.paused, false, "keep asleep: not when the limit is off")
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); dev.pct = nil; Ctl.suspend()
+eq(Ctl.paused, false, "keep asleep: not with an unreadable battery")
+-- a hold during the kept sleep switches charging on at once
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); Ctl.suspend(); Ctl.hold("x")
+eq(Ctl.paused, false, "keep asleep: hold switches on"); eq(dev.chg_sw, 1, "keep asleep: hold battery on")
+eq(Ctl.check("t"), false, "keep asleep: held, still on")
+-- exit during the kept sleep switches charging on
+fresh{ puck = true, pct = 85 }; Ctl.check("t"); Ctl.suspend(); Ctl.shutdown("exit")
+eq(dev.wpc_sw, 1, "keep asleep: exit switches the receiver on")
+eq(Ctl.check("late"), false, "keep asleep: after exit never paused")
+
+-- Qi pause carried over a sleep: just after wake the charger is not back yet
+-- (receiver on, but puck not powering it). Only the receiver goes off again.
+fresh{ puck = true, pct = 85 }
+Ctl.check("t"); dev.pct = 45; Ctl.suspend()
+eq(dev.wpc_sw, 1, "qi relatch: receiver on for sleep")
+dev.puck = false                 -- woke, the charger hasn't restarted yet
+Ctl.resume(); ops = {}
+eq(Ctl.check("event"), true, "qi relatch: paused again")
+eq(dev.chg_sw, 1, "qi relatch: battery switch NOT touched")
+eq(dev.wpc_sw, 0, "qi relatch: receiver off")
+eq(opstr(), "state,wd+,wpc=0", "qi relatch: only the receiver")
+eq(Ctl.qi_since ~= nil, true, "qi relatch: receiver check scheduled")
+-- same, but now on USB: the battery switch goes off too
+fresh{ puck = true, pct = 85 }
+Ctl.check("t"); dev.pct = 45; Ctl.suspend(); dev.puck = false; dev.usb = true; Ctl.resume()
+eq(Ctl.check("event"), true, "relatch onto USB: paused")
+eq(dev.chg_sw, 0, "relatch onto USB: battery switch off")
+-- a USB pause carried over sleep stays a USB pause
+fresh{ usb = true, pct = 85 }
+Ctl.check("t"); dev.pct = 45; Ctl.suspend(); Ctl.resume()
+Ctl.check("event"); eq(dev.chg_sw, 0, "usb relatch: battery switch off")
+
+-- a check during a kept sleep that finds the battery at the resume level: on
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); Ctl.suspend()
+dev.pct = 40; eq(Ctl.check("event"), false, "kept sleep at 40: charging on"); eq(dev.chg_sw, 1, "kept sleep at 40: battery on")
+dev.pct = 85; eq(Ctl.check("event"), false, "kept sleep then: no pause until wake")
+Ctl.resume(); eq(Ctl.check("event"), true, "kept sleep: pauses again after wake")
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); Ctl.suspend(); dev.pct = nil
+eq(Ctl.check("event"), false, "kept sleep, battery unreadable: charging on")
+-- second suspend without a resume, after a hand-back: no stale keep
+fresh{ usb = true, pct = 85 }; Ctl.check("t"); dev.pct = 45; Ctl.suspend(); dev.pct = 85; Ctl.suspend()
+eq(Ctl.kept_asleep, false, "double suspend: not kept"); eq(Ctl.paused, false, "double suspend: charging on")
+-- Amazon switching charging on at every wake after a kept sleep: never trips the cap
+fresh{ usb = true, pct = 85, has_wpc = false, wpc_sw = 0 }
+Ctl.check("t")
+for n = 1, 8 do
+    Ctl.suspend(); clock = clock + 30; Ctl.resume(); dev.chg_sw = 1
+    eq(Ctl.check("event"), true, "wake reset " .. n .. ": paused again")
+end
+eq(Ctl.broken, nil, "wake resets: limit stays on")
+-- but a second re-pause in the same wake still counts
+fresh{ usb = true, pct = 85, has_wpc = false, wpc_sw = 0 }
+Ctl.check("t"); Ctl.suspend(); Ctl.resume(); dev.chg_sw = 1; Ctl.check("event")
+eq(#Ctl.repauses, 0, "wake reset not counted")
+clock = clock + 60; dev.chg_sw = 1; Ctl.check("t")
+eq(#Ctl.repauses, 1, "later re-pause counted")
+-- window edge: a re-pause exactly REPAUSE_WINDOW_S old has dropped out
+fresh{ usb = true, pct = 85, has_wpc = false, wpc_sw = 0 }
+Ctl.check("t")
+for n = 1, L.REPAUSE_MAX do clock = clock + 1; dev.chg_sw = 1; Ctl.check("t") end
+clock = clock + L.REPAUSE_WINDOW_S - L.REPAUSE_MAX + 1; dev.chg_sw = 1
+eq(Ctl.check("t"), true, "window edge: oldest dropped, still paused"); eq(Ctl.broken, nil, "window edge: not broken")
+
+-- Re-pause cap: something keeps switching charging back on
+fresh{ usb = true, pct = 85, has_wpc = false, wpc_sw = 0 }
+Ctl.check("t")
+for n = 1, L.REPAUSE_MAX do
+    clock = clock + 60; dev.chg_sw = 1
+    eq(Ctl.check("t"), true, "repause " .. n .. ": paused again")
+end
+clock = clock + 60; dev.chg_sw = 1
+eq(Ctl.check("t"), false, "repause cap: gives up")
+eq(Ctl.broken, "repause", "repause cap: limit off"); eq(dev.chg_sw, 1, "repause cap: charging on")
+dev.pct = 95; eq(Ctl.check("t"), false, "repause cap: stays off this run")
+-- spread out over time it never trips
+fresh{ usb = true, pct = 85, has_wpc = false, wpc_sw = 0 }
+Ctl.check("t")
+for n = 1, 10 do
+    clock = clock + L.REPAUSE_WINDOW_S / 2; dev.chg_sw = 1
+    Ctl.check("t")
+end
+eq(Ctl.broken, nil, "repause spread out: limit stays on"); eq(dev.chg_sw, 0, "repause spread out: paused")
+-- the Qi receiver kind counts too
+fresh{ puck = true, pct = 85 }
+Ctl.check("t")
+for n = 1, L.REPAUSE_MAX + 1 do
+    clock = clock + L.QI_VERIFY_S; dev.wpc_sw = 1
+    Ctl.check("t")
+end
+eq(Ctl.broken, "repause", "qi repause cap: limit off"); eq(dev.wpc_sw, 1, "qi repause cap: receiver on")
 -- suspend while not paused still latches
 fresh{ usb = true, pct = 85 }
 Ctl.suspend(); eq(Ctl.check("t"), false, "latch unpaused: no pause while suspended")

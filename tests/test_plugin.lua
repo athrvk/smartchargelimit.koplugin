@@ -124,7 +124,8 @@ eq(line:find("paused", 1, true) ~= nil, true, "status line says paused")
 eq(sub[3].text_func(), "Pause charging at: 75 %", "stop item")
 eq(sub[4].text_func(), "Resume charging at: 35 %", "resume item")
 
--- KOReader suspend: back on; resume: paused again
+-- KOReader suspend near the resume level (40 < 35 + 10): back on; resume: paused again
+put(PS .. "bd71827_bat/capacity", 40)
 inst:onSuspend()
 eq(get(PS .. "bd71827_bat/charging"), "1", "suspend: charging on")
 -- a Charging event and the pending timer between Suspend and Resume
@@ -133,6 +134,30 @@ eq(get(PS .. "bd71827_bat/charging"), "1", "suspend: late event/timer does not p
 eq(api.check("deskclock"), false, "suspend: API check does not pause")
 inst:onResume(); run_tasks(); run_tasks()
 eq(get(PS .. "bd71827_bat/charging"), "0", "resume: paused again")
+-- well above it (85 >= 45): the pause holds through sleep
+put(PS .. "bd71827_bat/capacity", 85)
+inst:onSuspend(); run_tasks(); run_tasks()
+eq(get(PS .. "bd71827_bat/charging"), "0", "suspend at 85: stays paused")
+inst:onResume(); run_tasks(); run_tasks()
+eq(get(PS .. "bd71827_bat/charging"), "0", "resume at 85: still paused")
+-- Qi pause handed back for sleep, then relatched before the stand powers the
+-- receiver again: the real hw layer turns off only the receiver
+put(PS .. "bd71827_ac/online", 0); put(PS .. "Wireless/online", 1)
+api.hold("q"); api.release("q"); run_tasks()
+eq(get(PS .. "Wireless/input_current_limit"), "0", "qi: receiver off")
+eq(get(PS .. "bd71827_bat/charging"), "1", "qi: battery switch on")
+put(PS .. "bd71827_bat/capacity", 40)
+inst:onSuspend()
+eq(get(PS .. "Wireless/input_current_limit"), "1", "qi suspend near resume: receiver on")
+put(PS .. "Wireless/online", 0)   -- woke; the stand hasn't restarted yet
+-- With no charger input the real battery switch reads 0. "00" also reads 0,
+-- but any write by the plugin would replace it, so it shows "not touched".
+put(PS .. "bd71827_bat/charging", "00")
+inst:onResume(); run_tasks(); run_tasks()
+eq(get(PS .. "Wireless/input_current_limit"), "0", "qi relatch: receiver off")
+eq(get(PS .. "bd71827_bat/charging"), "00", "qi relatch: battery switch NOT touched")
+put(PS .. "bd71827_bat/charging", 1)
+put(PS .. "bd71827_ac/online", 1); put(PS .. "bd71827_bat/capacity", 85)
 
 -- hold / release through the API
 eq(api.hold("test"), true, "hold ok")

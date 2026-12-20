@@ -146,9 +146,12 @@ function M.wpc_thermal_limit() return read_num(p(WPC_LIMIT)) end
 -- Pause charging (see logic.pause_plan). `before(plan)` runs before any
 -- switch moves, so the state file and the watchdog are in place first; if it
 -- returns false nothing is switched and this returns nil.
+-- qi_hint: this is a Qi pause carried over a sleep. Just after wake the
+-- charger may not be powering the receiver yet (it takes a few seconds), so
+-- count it as Qi unless USB is in: then only the receiver goes off.
 -- Returns the plan.
-function M.pause_charging(prev, before)
-    local qi = M.on_qi()
+function M.pause_charging(prev, before, qi_hint)
+    local qi = M.on_qi() or (qi_hint and not M.on_usb()) or false
     local wpc_on = M.wireless_switch_supported() and M.wireless_enabled() == true
     local plan, w_wpc, w_chg = logic.pause_plan(prev, qi, wpc_on, wpc_on and M.wpc_thermal_limit() or nil)
     if before and before(plan) == false then return nil end
