@@ -195,6 +195,90 @@ ok = pcall(api.status); eq(ok, true, "status never raises")
 hw.battery_percent = saved
 eq(pcall(api.hold, nil), true, "hold(nil) never raises")
 
+-- ---- switched off in KOReader's Plugin management: charging comes back on,
+-- and nothing pauses it again before KOReader restarts
+local Ctl = require("smartcharge_ctl")
+local function new_view()   -- KOReader makes a new instance for every file browser and book
+    local items = {}
+    local p = Plugin:new{ ui = { menu = { registerToMainMenu = function(_, p) p:addToMainMenu(items) end } } }
+    return p, items.smartchargelimit.sub_item_table
+end
+local function start_koreader()
+    Ctl._reset(); tasks = {}; store.plugins_disabled = nil
+    store.smartchargelimit = { enabled = true, stop = 80, resume = 40 }
+    package.loaded.pluginshare.smartcharge = nil
+    Plugin = dofile("../main.lua")
+end
+local function charging_on()
+    return get(PS .. "bd71827_bat/charging") == "1" and get(PS .. "Wireless/input_current_limit") == "1"
+end
+local function state_file()
+    local f = io.open(W .. "/settings/smartcharge.state"); if f then f:close() end
+    return f ~= nil
+end
+local function fail_once(name)   -- the next call of this hardware step raises
+    local real = hw[name]
+    hw[name] = function() hw[name] = real; error("boom") end
+end
+-- As pluginloader.lua does it: stopPlugin() first (if there is one and the
+-- instance is known), the setting afterwards (nil when deleted).
+local function turn_off(p, setting)
+    if p and p.stopPlugin then pcall(p.stopPlugin, p) end
+    store.plugins_disabled = { smartchargelimit = setting }
+end
+
+for _, c in ipairs({
+    -- name, how it's switched off, what happens next until charging must be on
+    { "unticked", function(p) turn_off(p, true) end },
+    { "deleted", function(p) turn_off(p, nil) end },
+    { "nobody told, next timer", function() turn_off(nil, true) end, function() run_tasks() end },
+    { "nobody told, next view", function() turn_off(nil, true) end, function() new_view() end },
+    { "nobody told, sleep", function() turn_off(nil, true) end, function(p) p:onSuspend(); p:onResume() end },
+    { "restore fails, next timer", function(p) fail_once("resume_charging"); turn_off(p, true) end, function() run_tasks() end },
+    { "restore fails, sleep", function(p) fail_once("resume_charging"); turn_off(p, true) end, function(p) p:onSuspend() end },
+}) do
+    local name, off, next_step = c[1], c[2], c[3]
+    start_koreader()
+    local p, items = new_view()
+    local cached = package.loaded.pluginshare.smartcharge
+    run_tasks(); eq(charging_on(), false, name .. ": paused before")
+    off(p)
+    if next_step then next_step(p) end
+    eq(charging_on(), true, name .. ": charging back on")
+    eq(state_file(), false, name .. ": state file gone")
+    eq(package.loaded.pluginshare.smartcharge, nil, name .. ": API gone")
+    p:onResume(); run_tasks()   -- one last ChargeLimitChanged may be due
+    eq(#tasks, 0, name .. ": no timers left")
+    for _, step in ipairs({
+        { "Charging", function() p:onCharging() end },
+        { "NotCharging", function() p:onNotCharging() end },
+        { "Suspend", function() p:onSuspend() end },
+        { "Resume", function() p:onResume() end },
+        { "next view", function() p, items = new_view() end },
+        { "menu status", function() items[1].callback() end },
+        { "menu limit", function() items[2].callback() end },
+        { "menu limit again", function() items[2].callback() end },
+        { "menu full once", function() items[5].callback(); items[5].callback() end },
+        { "cached check", function() eq(cached.check("deskclock"), false, name .. ": check() says not paused") end },
+        { "cached hold", function() cached.hold("x"); cached.release("x") end },
+        { "ticked again", function() store.plugins_disabled = nil; p:onResume(); cached.check("x") end },
+    }) do
+        step[2](); run_tasks(); run_tasks()
+        eq(charging_on(), true, name .. ", then " .. step[1] .. ": charging stays on")
+        eq(#tasks, 0, name .. ", then " .. step[1] .. ": no timers")
+    end
+    eq(cached.status().active, false, name .. ": status says not active")
+    eq(items[2].enabled_func(), false, name .. ": menu switch greyed out")
+    p:onExit()
+end
+
+-- an earlier run crashed while paused: still undone when it's already switched off
+start_koreader(); turn_off(nil, true)
+hw.save_state({ chg = 1, wpc = 1 })
+put(PS .. "bd71827_bat/charging", 0); put(PS .. "Wireless/input_current_limit", 0)
+new_view()
+eq(charging_on(), true, "crash clean-up while switched off"); eq(state_file(), false, "crash clean-up: state file gone")
+
 for _, l in ipairs(logs) do if l:find("^ERR") then print("log: " .. l) end end
 sh("rm -rf '" .. W .. "'")
 print(("%d passed, %d failed"):format(pass, fail))

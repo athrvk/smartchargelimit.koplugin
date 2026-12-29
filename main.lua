@@ -26,6 +26,7 @@ local Ctl = require("smartcharge_ctl")
 local IS_KINDLE = Device:isKindle()
 local SETTINGS_KEY = "smartchargelimit"
 local CHECK_EVERY = 60   -- seconds of awake time (KOReader's timers stop in sleep)
+local RETRY_AFTER = 5    -- seconds, if charging can't be switched back on
 
 local function settings()
     local s = G_reader_settings:readSetting(SETTINGS_KEY)
@@ -76,8 +77,37 @@ if IS_KINDLE then
     }
 end
 
+local tick_fn, soon_fn   -- the timers, below
+
+local function shutdown(why)
+    if not IS_KINDLE then return end
+    UIManager:unschedule(tick_fn)
+    UIManager:unschedule(soon_fn)
+    local ok, err = pcall(Ctl.shutdown, why)
+    if not ok then logger.err("smartcharge: restore on", why, "failed:", err) end
+end
+
+-- Switched off or deleted in KOReader's Plugin management? KOReader keeps
+-- making instances of it until it restarts, so from then on nothing may pause.
+local stopped = false
+
+local function turn_off()
+    stopped = true
+    PluginShare.smartcharge = nil
+    shutdown("plugin switched off")
+    -- Charging couldn't be switched back on: keep trying.
+    if Ctl.paused then UIManager:scheduleIn(RETRY_AFTER, tick_fn) end
+end
+
+-- KOReader only tells a plugin that has an instance, so look at its setting too.
+local function is_off()
+    if stopped and not Ctl.paused then return true end
+    if stopped or (G_reader_settings:readSetting("plugins_disabled") or {}).smartchargelimit then turn_off() end
+    return stopped
+end
+
 local function check(reason)
-    if not IS_KINDLE then return false end
+    if not IS_KINDLE or is_off() then return false end
     local ok, r = pcall(Ctl.check, reason)
     if not ok then
         logger.err("smartcharge: check failed:", r)
@@ -90,22 +120,22 @@ end
 
 -- One timer per process: a stable function reference, unscheduled before
 -- every schedule, so two plugin instances can never run two loops.
-local tick_fn
 tick_fn = function()
     UIManager:unschedule(tick_fn)
+    if is_off() then return end
     check("timer")
     if IS_KINDLE and settings().enabled then UIManager:scheduleIn(CHECK_EVERY, tick_fn) end
 end
 
 local function schedule(delay)
-    if not IS_KINDLE then return end
+    if not IS_KINDLE or is_off() then return end
     UIManager:unschedule(tick_fn)
     UIManager:scheduleIn(delay or CHECK_EVERY, tick_fn)
 end
 
-local soon_fn = function() check("event") end
+soon_fn = function() check("event") end
 local function check_soon(delay)
-    if not IS_KINDLE then return end
+    if not IS_KINDLE or is_off() then return end
     UIManager:unschedule(soon_fn)
     UIManager:scheduleIn(delay or 2, soon_fn)
 end
@@ -156,14 +186,17 @@ local SmartChargeLimit = WidgetContainer:extend{
 function SmartChargeLimit:init()
     if IS_KINDLE then
         pcall(Ctl.boot)   -- once per process: undo a crashed/rebooted run's pause
-        if settings().enabled then schedule(15) end
+        if not is_off() and settings().enabled then schedule(15) end
     end
     self.ui.menu:registerToMainMenu(self)
 end
 
+-- Plugin management calls this when the plugin is switched off or deleted.
+function SmartChargeLimit:stopPlugin() turn_off() end
+
 -- KOReader's own sleep: no timers run, so charging goes back on until resume.
 function SmartChargeLimit:onSuspend()
-    if IS_KINDLE then
+    if IS_KINDLE and not is_off() then
         UIManager:unschedule(tick_fn)
         UIManager:unschedule(soon_fn)
         local ok, err = pcall(Ctl.suspend)
@@ -173,7 +206,7 @@ end
 
 function SmartChargeLimit:onResume()
     if IS_KINDLE then pcall(Ctl.resume) end
-    if IS_KINDLE and settings().enabled then
+    if IS_KINDLE and not is_off() and settings().enabled then
         check_soon(2)
         schedule()
     end
@@ -182,14 +215,6 @@ end
 -- Plugged in / unplugged: look again shortly (events collapse into one check).
 function SmartChargeLimit:onCharging() if settings().enabled then check_soon(3) end end
 function SmartChargeLimit:onNotCharging() if settings().enabled then check_soon(3) end end
-
-local function shutdown(why)
-    if not IS_KINDLE then return end
-    UIManager:unschedule(tick_fn)
-    UIManager:unschedule(soon_fn)
-    local ok, err = pcall(Ctl.shutdown, why)
-    if not ok then logger.err("smartcharge: restore on", why, "failed:", err) end
-end
 
 -- Broadcast before UIManager:quit() empties the window stack.
 function SmartChargeLimit:onExit() shutdown("exit") end
@@ -251,7 +276,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
             {
                 text = _("Limit charging"),
                 help_text = _("Keeps the battery from sitting at 100 % on a charger, which wears it out faster. Charging pauses at the upper level and starts again at the lower one. Works on USB and Qi (on Qi the charger goes idle with its light off, and wakes again by itself).\n\nWhile KOReader sleeps the pause holds if the battery is well above the lower level; nearer to it, charging comes back on for the sleep.\n\nSafe by design: charging always comes back on when KOReader exits, and after a crash or a reboot."),
-                enabled_func = function() return IS_KINDLE end,
+                enabled_func = function() return IS_KINDLE and not is_off() end,
                 checked_func = function() return settings().enabled end,
                 callback = function()
                     local s = settings()
@@ -295,7 +320,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
             {
                 text = _("Charge to 100 % once"),
                 help_text = _("Need a full battery, e.g. for a trip? Turn this on and the Kindle charges to 100 % one time. Once it's full, the limit turns itself back on."),
-                enabled_func = function() return IS_KINDLE and settings().enabled end,
+                enabled_func = function() return IS_KINDLE and not is_off() and settings().enabled end,
                 checked_func = function() return settings().full_once == true end,
                 callback = function()
                     local s = settings()

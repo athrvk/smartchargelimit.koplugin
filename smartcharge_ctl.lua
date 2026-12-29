@@ -98,7 +98,7 @@ function Ctl.status()
     return {
         api = 1,
         enabled = s.enabled,
-        active = s.enabled and not Ctl.broken and Ctl.supported().usb or false,
+        active = s.enabled and not Ctl.broken and not Ctl.down and Ctl.supported().usb or false,
         broken = Ctl.broken,
         pct = l.pct,
         charging = l.charging,
