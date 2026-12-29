@@ -83,7 +83,9 @@ function Ctl.boot()
     if ok and t then
         if logic.plan_active(t) then
             log("warn", "smartcharge: switching charging back on (left paused by an earlier run)")
-            pcall(hw.resume_charging, t)
+            -- Rejected: the state file stays, for the exit or the next start.
+            local done, on = pcall(hw.resume_charging, t)
+            if not done or on == false then return end
         end
         pcall(hw.clear_state)
     end
@@ -140,7 +142,11 @@ function Ctl.set_paused(paused, why, qi_hint)
         -- reflects a software flag, not the pin).
         Ctl.qi_since = was_qi and Ctl.now() or nil
     else
-        hw.resume_charging(Ctl.plan or hw.load_state() or {})
+        -- Rejected: still paused, with the state file and the watchdog, so the
+        -- next check, the exit or the watchdog tries again.
+        if hw.resume_charging(Ctl.plan or hw.load_state() or {}) == false then
+            error("the Kindle didn't switch charging back on")
+        end
         Ctl.plan, Ctl.qi_since = nil, nil
         pcall(hw.clear_state)
         pcall(hw.stop_watchdog)   -- last: it exits by itself without the state file
@@ -284,7 +290,10 @@ function Ctl.shutdown(why)
         Ctl.set_paused(false, why or "exit")
     else
         local ok, t = pcall(hw.load_state)
-        if ok and logic.plan_active(t) then pcall(hw.resume_charging, t) end
+        if ok and logic.plan_active(t) then
+            local done, on = pcall(hw.resume_charging, t)
+            if not done or on == false then return end   -- as in Ctl.boot
+        end
         pcall(hw.clear_state)
         pcall(hw.stop_watchdog)
     end

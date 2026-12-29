@@ -160,19 +160,25 @@ function M.pause_charging(prev, before, qi_hint)
     return plan
 end
 
+local function switch_on(path)
+    return write_file(path, "1") or read_num(path) == 1
+end
+
 -- Undo a pause: battery switch first, then the receiver, each only if we
 -- switched it off and Amazon's thermal code hasn't cut it since.
+-- Returns false if a switch rejected it and is still off.
 function M.resume_charging(plan)
     plan = plan or {}
     local w_chg, w_wpc, held_off = logic.resume_writes(plan,
         plan.chg == 1 and M.thermal_charge_cut() or false,
         plan.wpc == 1 and M.wpc_thermal_limit() or nil,
         plan.wpc == 1 and M.wireless_switch_supported() or false)
-    if w_chg then write_file(p(CHARGE_SWITCH), "1") end
-    if w_wpc then write_file(p(WPC_SWITCH), "1") end
+    local chg_ok = not w_chg or switch_on(p(CHARGE_SWITCH))
+    local wpc_ok = not w_wpc or switch_on(p(WPC_SWITCH))
     for _, what in ipairs(held_off) do
         logger.warn("smartcharge: left off, Amazon's thermal control has cut it:", what)
     end
+    return chg_ok and wpc_ok
 end
 
 -- ---------------------------------------------------------------- crash-safe state

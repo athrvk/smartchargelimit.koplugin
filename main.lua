@@ -124,7 +124,8 @@ tick_fn = function()
     UIManager:unschedule(tick_fn)
     if is_off() then return end
     check("timer")
-    if IS_KINDLE and settings().enabled then UIManager:scheduleIn(CHECK_EVERY, tick_fn) end
+    -- Still paused with the limit off: charging couldn't be switched back on.
+    if IS_KINDLE and (settings().enabled or Ctl.paused) then UIManager:scheduleIn(CHECK_EVERY, tick_fn) end
 end
 
 local function schedule(delay)
@@ -283,7 +284,7 @@ function SmartChargeLimit:addToMainMenu(menu_items)
                     s.enabled = not s.enabled
                     save_settings(s)
                     check("menu")
-                    if s.enabled then schedule(5) else UIManager:unschedule(tick_fn) end
+                    if s.enabled or Ctl.paused then schedule(5) else UIManager:unschedule(tick_fn) end
                 end,
             },
             {

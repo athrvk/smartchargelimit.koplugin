@@ -279,6 +279,36 @@ put(PS .. "bd71827_bat/charging", 0); put(PS .. "Wireless/input_current_limit", 
 new_view()
 eq(charging_on(), true, "crash clean-up while switched off"); eq(state_file(), false, "crash clean-up: state file gone")
 
+-- The Kindle rejects the write that switches charging back on: the pause, its state file
+-- (and so the watchdog) stay until a later try works.
+local function reject(on)
+    sh(("chmod %s '%s/sys%sbd71827_bat/charging'"):format(on and "444" or "644", W, PS))
+end
+for _, c in ipairs({
+    -- name, what switches charging back on, what tries again
+    { "unticked", function(p) turn_off(p, true) end, function() run_tasks() end },
+    { "limit off in the menu", function(_, items) items[2].callback() end, function() run_tasks() end },
+    { "battery at the lower level", function() put(PS .. "bd71827_bat/capacity", 40); run_tasks() end, function() run_tasks() end },
+    { "exit", function(p) p:onExit() end, function(p) p:onExit() end },
+    { "crash clean-up", function() Ctl._reset(); store.smartchargelimit.enabled = false; new_view() end,
+        function(p) p:onExit() end },
+}) do
+    local name = c[1]
+    start_koreader()
+    local p, items = new_view()
+    run_tasks(); eq(charging_on(), false, name .. ", rejected: paused before")
+    reject(true)
+    c[2](p, items)
+    eq(charging_on(), false, name .. ", rejected: still off")
+    eq(state_file(), true, name .. ", rejected: state file kept")
+    reject(false)
+    c[3](p, items)
+    eq(charging_on(), true, name .. ", tried again: charging back on")
+    eq(state_file(), false, name .. ", tried again: state file gone")
+    put(PS .. "bd71827_bat/capacity", 85)
+    p:onExit()
+end
+
 for _, l in ipairs(logs) do if l:find("^ERR") then print("log: " .. l) end end
 sh("rm -rf '" .. W .. "'")
 print(("%d passed, %d failed"):format(pass, fail))
