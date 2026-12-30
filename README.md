@@ -1,5 +1,7 @@
 # Smart charge limit for KOReader: a battery charge limit for Kindle
 
+[![Downloads](https://img.shields.io/github/downloads/athrvk/smartchargelimit.koplugin/total?label=downloads&color=black)](https://github.com/athrvk/smartchargelimit.koplugin/releases)
+
 **Protect your Kindle's battery: keep it between 40 % and 80 % while it sits on a charger, instead of at 100 % all day.**
 
 A [KOReader](https://github.com/koreader/koreader) plugin for jailbroken Kindles. Works on **USB** and on **Qi / MagSafe** wireless charging stands, while you read and while other plugins run (the [Desk clock](https://github.com/athrvk/deskclock.koplugin) uses it).
